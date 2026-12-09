@@ -10,6 +10,8 @@ export interface Game {
   title: string;
   platform: string;
   genres: string[];
+  /** Missing on games saved before descriptions existed. */
+  description?: string;
   status: Status;
   loan: Loan | null;
   /** Key in the covers store. A new image always gets a new key. */

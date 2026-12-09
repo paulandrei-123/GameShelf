@@ -28,6 +28,7 @@ const isGame = (g: Partial<Game> | null): g is Game =>
   typeof g.title === 'string' &&
   typeof g.platform === 'string' &&
   Array.isArray(g.genres) &&
+  (g.description === undefined || typeof g.description === 'string') &&
   STATUSES.some((s) => s.id === g.status) &&
   (g.loan === null || typeof g.loan?.to === 'string');
 

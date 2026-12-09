@@ -59,6 +59,22 @@ export const saveGame = (game: Game, newCover?: Blob, oldCoverId?: string | null
     if (oldCoverId && oldCoverId !== game.coverId) covers.delete(oldCoverId);
   });
 
+/**
+ * Changes a game as it is now, for work that runs while the app is in use: an edit made meanwhile is
+ * kept. `change` returns null to leave the game alone. Resolves to the saved game, if any.
+ */
+export const patchGame = async (id: string, change: (game: Game) => Game | null): Promise<Game | null> => {
+  let saved: Game | null = null;
+  await write((games) => {
+    const request = games.get(id) as IDBRequest<Game | undefined>;
+    request.onsuccess = () => {
+      saved = request.result ? change(request.result) : null;
+      if (saved) games.put(saved);
+    };
+  });
+  return saved;
+};
+
 export const deleteGame = (game: Game): Promise<void> =>
   write((games, covers) => {
     games.delete(game.id);

@@ -5,6 +5,7 @@ import {
   coverSources,
   downloadCover,
   findBestMatch,
+  getDescription,
   getFacts,
   preferredTitle,
   searchGames,
@@ -45,6 +46,8 @@ export const GameForm = ({ game, defaults, games, onSave, onScan, onClose }: Gam
   const [platformChosen, setPlatformChosen] = useState(!!game);
   const [genres, setGenres] = useState<string[]>(game?.genres ?? []);
   const [status, setStatus] = useState<Status>(game?.status ?? defaults.status);
+  const [description, setDescription] = useState(game?.description ?? '');
+  const descriptionTyped = useRef(false);
 
   const savedCover = useCover(game?.coverId ?? null);
   const [cover, setCover] = useState<{ blob: Blob; url: string } | 'removed' | null>(null);
@@ -53,7 +56,7 @@ export const GameForm = ({ game, defaults, games, onSave, onScan, onClose }: Gam
   // The title last searched for or picked: typing something else starts a new search.
   const [settledTitle, setSettledTitle] = useState(game?.title ?? '');
   const [search, setSearch] = useState<Search>({ state: 'idle' });
-  const [busy, setBusy] = useState<'cover' | 'save' | null>(null);
+  const [busy, setBusy] = useState<'cover' | 'description' | 'save' | null>(null);
   const [message, setMessage] = useState('');
   const pick = useRef(0);
 
@@ -94,8 +97,12 @@ export const GameForm = ({ game, defaults, games, onSave, onScan, onClose }: Gam
     setSettledTitle(name);
     setMessage('');
     setBusy('cover');
-    const facts = candidate.wikidataId ? await getFacts(candidate.wikidataId).catch(() => null) : null;
+    const [facts, text] = await Promise.all([
+      candidate.wikidataId ? getFacts(candidate.wikidataId).catch(() => null) : null,
+      getDescription(candidate.page).catch(() => ''),
+    ]);
     if (current !== pick.current) return; // another one was picked meanwhile
+    if (!descriptionTyped.current) setDescription(text);
     let target = platform;
     if (facts) {
       if (facts.genres.length > 0) setGenres(facts.genres);
@@ -134,6 +141,23 @@ export const GameForm = ({ game, defaults, games, onSave, onScan, onClose }: Gam
       setMessage('Covers could not be searched. Check your connection and try again.');
       setBusy(null);
     }
+  };
+
+  const findDescription = async () => {
+    const current = ++pick.current;
+    setMessage('');
+    setBusy('description');
+    let problem = 'No description found for this one.';
+    const text = await findBestMatch(query, platform)
+      .then((match) => (match ? getDescription(match.page) : ''))
+      .catch(() => {
+        problem = 'Descriptions could not be searched. Check your connection and try again.';
+        return '';
+      });
+    if (current !== pick.current) return;
+    if (text) setDescription((typed) => typed || text);
+    else setMessage(problem);
+    setBusy(null);
   };
 
   const applyImage = async (image: Blob) => {
@@ -187,6 +211,7 @@ export const GameForm = ({ game, defaults, games, onSave, onScan, onClose }: Gam
           title: query,
           platform,
           genres: GENRES.filter((g) => genres.includes(g)),
+          description: description.trim(),
           status,
           loan: game?.loan ?? null,
           coverId: newCover ? crypto.randomUUID() : cover === 'removed' ? null : (game?.coverId ?? null),
@@ -330,6 +355,30 @@ export const GameForm = ({ game, defaults, games, onSave, onScan, onClose }: Gam
               </button>
             ))}
           </div>
+        </section>
+
+        <section className="block">
+          <label htmlFor="description">Description</label>
+          <textarea
+            id="description"
+            className="input"
+            rows={5}
+            value={description}
+            onChange={(e) => {
+              setDescription(e.target.value);
+              descriptionTyped.current = e.target.value !== '';
+            }}
+          />
+          {!description && (
+            <button
+              type="button"
+              className="button"
+              onClick={findDescription}
+              disabled={query.length < 2 || !platform || busy !== null}
+            >
+              {busy === 'description' ? 'Searching…' : 'Find a description'}
+            </button>
+          )}
         </section>
 
         <section className="block">

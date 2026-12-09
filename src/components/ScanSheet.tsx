@@ -1,6 +1,6 @@
 import { useState, type ChangeEvent } from 'react';
 import { getPlatform, PLATFORMS, STATUSES, type Status } from '../catalog.ts';
-import { downloadCover, findBestMatch } from '../lookup.ts';
+import { downloadCover, findBestMatch, getDescription } from '../lookup.ts';
 import { scanPhoto } from '../scan.ts';
 import { titleKey } from '../text.ts';
 import type { Game } from '../types.ts';
@@ -74,6 +74,7 @@ export const ScanSheet = ({ games, geminiKey, geminiModel, onAdd, onOpenSettings
       const title = row.title.trim();
       const match = await findBestMatch(title, row.platform).catch(() => null);
       const cover = (await downloadCover(match?.covers ?? []).catch(() => null)) ?? undefined;
+      const description = match ? await getDescription(match.page).catch(() => '') : '';
       if (!cover) withoutCover++;
       const now = Date.now();
       try {
@@ -83,6 +84,7 @@ export const ScanSheet = ({ games, geminiKey, geminiModel, onAdd, onOpenSettings
             title: match?.title ?? title,
             platform: row.platform,
             genres: match?.genres ?? [],
+            description,
             status,
             loan: null,
             coverId: cover ? crypto.randomUUID() : null,

@@ -15,6 +15,10 @@ import { Sheet } from './Sheet.tsx';
 interface SettingsPanelProps {
   settings: Settings;
   gameCount: number;
+  withoutDescription: number;
+  /** Set while descriptions are being looked up. */
+  describing: { done: number; total: number } | null;
+  onDescribe: () => void;
   onChange: (changes: Partial<Settings>) => void;
   onRestore: (backup: Backup) => Promise<void>;
   onClose: () => void;
@@ -25,7 +29,16 @@ const when = (time: number) =>
 
 const games = (n: number) => `${n} ${n === 1 ? 'game' : 'games'}`;
 
-export const SettingsPanel = ({ settings, gameCount, onChange, onRestore, onClose }: SettingsPanelProps) => {
+export const SettingsPanel = ({
+  settings,
+  gameCount,
+  withoutDescription,
+  describing,
+  onDescribe,
+  onChange,
+  onRestore,
+  onClose,
+}: SettingsPanelProps) => {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [showKey, setShowKey] = useState(false);
@@ -144,6 +157,18 @@ export const SettingsPanel = ({ settings, gameCount, onChange, onRestore, onClos
         />
         <p className="hint">The one from FilamentTracker works here too.</p>
       </section>
+
+      {(withoutDescription > 0 || describing) && (
+        <section className="block">
+          <h3>Descriptions</h3>
+          <p className="hint">
+            {games(withoutDescription)} without a description. You can keep using the app while they are looked up.
+          </p>
+          <button type="button" className="button" onClick={onDescribe} disabled={describing !== null}>
+            {describing ? `Looking up ${describing.done + 1} of ${describing.total}…` : 'Find missing descriptions'}
+          </button>
+        </section>
+      )}
 
       <section className="block">
         <h3>Photo scanning</h3>

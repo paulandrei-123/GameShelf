@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { genresFromLabels } from './catalog.ts';
-import { compareTitles, matchesQuery, similarTitles, titleKey } from './text.ts';
+import { compareTitles, matchesQuery, shortIntro, similarTitles, titleKey } from './text.ts';
 
 test('search finds a game however it is typed', () => {
   const cases: Array<[title: string, query: string]> = [
@@ -51,4 +51,13 @@ test('Wikidata genres fold into the short list', () => {
   assert.deepEqual(genresFromLabels(['3D platform game']), ['Platformer']);
   assert.deepEqual(genresFromLabels(['role-playing video game', 'monster-taming game']), ['RPG']);
   assert.deepEqual(genresFromLabels(['adventure video game']), ['Adventure']);
+});
+
+test('a description is the first paragraph, plus the second when the first is short', () => {
+  const long = 'Long enough. '.repeat(35).trim();
+  assert.equal(shortIntro('Short one.\nMore about it.\nSales figures.'), 'Short one.\n\nMore about it.');
+  assert.equal(shortIntro(`${long}\nMore about it.`), long);
+  assert.equal(shortIntro(''), '');
+  const cut = shortIntro('A whole sentence here. '.repeat(80));
+  assert.ok(cut.length <= 1001 && cut.endsWith('here.'));
 });

@@ -19,6 +19,21 @@ interface GameDetailProps {
 const formatDate = (time: number) =>
   new Date(time).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
+const Description = ({ text }: { text: string }) => {
+  const [open, setOpen] = useState(false);
+  const long = text.length > 180;
+  return (
+    <section className="description">
+      <p className={long && !open ? 'clamped' : undefined}>{text}</p>
+      {long && (
+        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}>
+          {open ? 'Show less' : 'Show more'}
+        </button>
+      )}
+    </section>
+  );
+};
+
 export const GameDetail = ({ game, borrowers, onUpdate, onEdit, onDelete, onClose }: GameDetailProps) => {
   const url = useCover(game.coverId);
   const [lending, setLending] = useState(false);
@@ -45,6 +60,8 @@ export const GameDetail = ({ game, borrowers, onUpdate, onEdit, onDelete, onClos
           <dd>{game.genres.join(', ') || 'Not set'}</dd>
         </dl>
       </div>
+
+      {game.description && <Description text={game.description} />}
 
       <section className="block">
         <h3>Status</h3>

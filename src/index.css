@@ -49,6 +49,7 @@ body.sheet-open {
 
 button,
 input,
+textarea,
 select {
   font: inherit;
   color: inherit;
@@ -436,6 +437,13 @@ select {
   background: var(--field);
 }
 
+textarea.input {
+  height: auto;
+  padding: 12px 14px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
 .input-with-button {
   display: flex;
   gap: 8px;
@@ -589,6 +597,30 @@ select {
 .facts dd {
   margin-bottom: 14px;
   font-size: 1.1rem;
+}
+
+.description {
+  margin-top: 18px;
+}
+
+.description p {
+  line-height: 1.5;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.description .clamped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.description button {
+  min-height: 40px;
+  color: var(--soft);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .loan {

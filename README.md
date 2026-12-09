@@ -21,7 +21,7 @@ Pushing to `main` deploys to GitHub Pages (Settings → Pages → Source: GitHub
 | --- | --- |
 | `src/catalog.ts` | Platforms, statuses and genres. Add a platform here and it appears everywhere. |
 | `src/text.ts` | Title matching: accents, hyphens, roman numerals, small typos. Covered by tests. |
-| `src/lookup.ts` | Genres and platforms from Wikidata, covers from Wikipedia, or from Steam where Wikipedia has no upright box art. No key needed. |
+| `src/lookup.ts` | Descriptions from Wikipedia, genres and platforms from Wikidata, covers from Wikipedia, or from Steam where Wikipedia has no upright box art. No key needed. |
 | `src/scan.ts` | Reads the titles in a photo with Gemini. |
 | `src/backup.ts` | Export file and Google Drive backup (`gameshelf_backup.json`). |
 | `src/db.ts` | IndexedDB: games and covers in separate stores. |

@@ -8,8 +8,9 @@ import { Icon } from './components/Icon.tsx';
 import { Overview } from './components/Overview.tsx';
 import { ScanSheet } from './components/ScanSheet.tsx';
 import { SettingsPanel } from './components/SettingsPanel.tsx';
-import { deleteGame, getAllGames, replaceLibrary, saveGame } from './db.ts';
+import { deleteGame, getAllGames, patchGame, replaceLibrary, saveGame } from './db.ts';
 import { NO_FILTERS, passes, type Filters } from './filters.ts';
+import { findBestMatch, getDescription } from './lookup.ts';
 import { getSettings, saveSettings, type Settings } from './settings.ts';
 import { compareTitles, matchesQuery } from './text.ts';
 import type { Game } from './types.ts';
@@ -34,6 +35,7 @@ function App() {
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [sheet, setSheet] = useState<OpenSheet | null>(null);
   const [toast, setToast] = useState('');
+  const [describing, setDescribing] = useState<{ done: number; total: number } | null>(null);
   const [defaults, setDefaults] = useState<FormDefaults>({ title: '', platform: '', status: 'unplayed' });
 
   useEffect(() => {
@@ -59,13 +61,11 @@ function App() {
     return () => window.removeEventListener('popstate', onBack);
   }, []);
 
-  const open = useCallback(
-    (next: OpenSheet) => {
-      if (!sheet) history.pushState({ sheet: true }, '');
-      setSheet(next);
-    },
-    [sheet],
-  );
+  // Asks the history itself, not `sheet`: a save can finish after the back button closed its form.
+  const open = useCallback((next: OpenSheet) => {
+    if (!history.state?.sheet) history.pushState({ sheet: true }, '');
+    setSheet(next);
+  }, []);
   const close = () => history.back();
   const openDetail = useCallback((id: string) => open({ kind: 'detail', id }), [open]);
 
@@ -94,6 +94,33 @@ function App() {
     } catch (e) {
       setToast(`Not deleted: ${errorText(e)}`);
     }
+  };
+
+  const describeGames = async () => {
+    const missing = (games ?? []).filter((g) => !g.description);
+    let found = 0;
+    let stopped = '';
+    for (const [done, { id, title, platform }] of missing.entries()) {
+      setDescribing({ done, total: missing.length });
+      try {
+        const match = await findBestMatch(title, platform);
+        const description = match ? await getDescription(match.page) : '';
+        if (!description) continue;
+        const saved = await patchGame(id, (g) =>
+          g.description || g.title !== title ? null : { ...g, description, updatedAt: Date.now() },
+        );
+        if (!saved) continue;
+        found++;
+        setGames((all) => (all ?? []).map((g) => (g.id === id ? saved : g)));
+        changeSettings({ changedAt: Date.now() });
+      } catch {
+        stopped = 'Stopped, check your connection. ';
+        break;
+      }
+    }
+    setDescribing(null);
+    const notFound = missing.length - found;
+    setToast(`${stopped}${found} added${notFound > 0 ? `, ${notFound} still without` : ''}`);
   };
 
   const restore = async (backup: Backup) => {
@@ -349,6 +376,9 @@ function App() {
         <SettingsPanel
           settings={settings}
           gameCount={list.length}
+          withoutDescription={list.filter((g) => !g.description).length}
+          describing={describing}
+          onDescribe={describeGames}
           onChange={changeSettings}
           onRestore={restore}
           onClose={close}

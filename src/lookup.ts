@@ -2,10 +2,12 @@
 // box art, Steam usually does. All of them allow requests straight from the browser, without a key.
 import { genresFromLabels, PLATFORMS } from './catalog.ts';
 import { prepareCover } from './images.ts';
-import { similarTitles, titleKey } from './text.ts';
+import { shortIntro, similarTitles, titleKey } from './text.ts';
 
 export interface Candidate {
   title: string;
+  /** Exact name of the Wikipedia page, with "(2018 video game)" and the like. */
+  page: string;
   description: string;
   /** Wikipedia's picture. Often the box, sometimes a square icon or a wide banner. */
   image: { url: string; ratio: number } | null;
@@ -56,6 +58,7 @@ const toCandidates = (pages: WikiPage[] = []): Candidate[] =>
     .sort((a, b) => a.index - b.index)
     .map((p) => ({
       title: cleanTitle(p.title),
+      page: p.title,
       description: p.description!,
       image: p.thumbnail ? { url: p.thumbnail.source, ratio: p.thumbnail.width / p.thumbnail.height } : null,
       wikidataId: p.pageprops?.wikibase_item ?? null,
@@ -71,6 +74,19 @@ export const searchGames = async (title: string, signal?: AbortSignal): Promise<
 const followRedirect = async (title: string): Promise<Candidate | undefined> => {
   const data = await api('en.wikipedia.org', { ...PAGE_PROPS, titles: title, redirects: '1' });
   return toCandidates(data.query?.pages)[0];
+};
+
+/** Empty when the page has no introduction. */
+export const getDescription = async (page: string): Promise<string> => {
+  const data = await api('en.wikipedia.org', {
+    action: 'query',
+    titles: page,
+    redirects: '1',
+    prop: 'extracts',
+    exintro: '1',
+    explaintext: '1',
+  });
+  return shortIntro(data.query?.pages?.[0]?.extract ?? '');
 };
 
 /** Keeps "Mario Kart 8 Deluxe" when the page picked for it is called "Mario Kart 8". */
@@ -149,6 +165,7 @@ const consoleOf = (platform: string): string => ({ psvr: 'ps4', psvr2: 'ps5' })[
 
 export interface Match {
   title: string;
+  page: string;
   covers: string[];
   genres: string[];
 }
@@ -162,27 +179,30 @@ export const findBestMatch = async (title: string, platform: string): Promise<Ma
   const candidates = (await searchGames(title)).filter((c) => similarTitles(c.title, title));
   const factsOf = async (c: Candidate): Promise<GameFacts> =>
     c.wikidataId ? getFacts(c.wikidataId) : NO_FACTS;
+  const matchOf = (c: Candidate, facts: GameFacts): Match => ({
+    title: c.title,
+    page: c.page,
+    covers: coverSources(c.image, facts.steamId, platform),
+    genres: facts.genres,
+  });
 
   const exact = candidates.filter((c) => titleKey(c.title) === key);
   let fallback: Match | null = null;
   for (const c of exact.slice(0, 4)) {
     const facts = await factsOf(c);
-    const match = { title: c.title, covers: coverSources(c.image, facts.steamId, platform), genres: facts.genres };
-    if (facts.platforms.includes(consoleOf(platform))) return match;
-    fallback ??= match;
+    if (facts.platforms.includes(consoleOf(platform))) return matchOf(c, facts);
+    fallback ??= matchOf(c, facts);
   }
   if (fallback) return fallback;
 
   // A shortened name ("Uncharted 4") is fine if it fits one game, on the right platform.
   const longer = candidates.filter((c) => titleKey(c.title).startsWith(key));
   if (longer.length === 1) {
-    const [c] = longer;
-    const facts = await factsOf(c);
-    if (facts.platforms.includes(consoleOf(platform)))
-      return { title: c.title, covers: coverSources(c.image, facts.steamId, platform), genres: facts.genres };
+    const facts = await factsOf(longer[0]);
+    if (facts.platforms.includes(consoleOf(platform))) return matchOf(longer[0], facts);
   }
 
-  // Another edition: the genres hold, the box art does not.
+  // Another edition: the genres and the description hold, the box art does not.
   const original = await followRedirect(title);
-  return original ? { title, covers: [], genres: (await factsOf(original)).genres } : null;
+  return original ? { ...matchOf(original, await factsOf(original)), title, covers: [] } : null;
 };

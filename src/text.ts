@@ -66,6 +66,15 @@ export const similarTitles = (a: string, b: string): boolean => {
   return false;
 };
 
+/** The opening of an article, in whole paragraphs: the second only when the first says little. */
+export const shortIntro = (text: string): string => {
+  const [first = '', second = ''] = text.split(/\n+/).map((p) => p.trim()).filter(Boolean);
+  const intro = first.length < 400 && second ? `${first}\n\n${second}` : first;
+  if (intro.length <= 1000) return intro;
+  const end = intro.lastIndexOf('. ', 1000);
+  return end > 0 ? intro.slice(0, end + 1) : `${intro.slice(0, 999)}…`;
+};
+
 /** "The Last of Us" files under L. */
 export const compareTitles = (a: string, b: string): number => {
   const strip = (t: string) => t.replace(/^(the|a|an)\s+/i, '');

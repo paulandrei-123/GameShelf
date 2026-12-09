@@ -184,7 +184,7 @@ export const SettingsPanel = ({ settings, gameCount, onChange, onRestore, onClos
         </div>
       </section>
 
-      <p className="hint">Covers and game details come from Wikipedia and Wikidata.</p>
+      <p className="hint">Game details come from Wikipedia and Wikidata, covers from Wikipedia and Steam.</p>
     </Sheet>
   );
 };

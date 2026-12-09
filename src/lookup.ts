@@ -1,5 +1,5 @@
-// Covers, titles and genres come from Wikipedia and Wikidata: both allow requests straight from
-// the browser, need no key, and cover every platform in the catalog.
+// Titles, genres and most covers come from Wikipedia and Wikidata; where Wikipedia has no upright
+// box art, Steam usually does. All of them allow requests straight from the browser, without a key.
 import { genresFromLabels, PLATFORMS } from './catalog.ts';
 import { prepareCover } from './images.ts';
 import { similarTitles, titleKey } from './text.ts';
@@ -7,7 +7,8 @@ import { similarTitles, titleKey } from './text.ts';
 export interface Candidate {
   title: string;
   description: string;
-  coverUrl: string | null;
+  /** Wikipedia's picture. Often the box, sometimes a square icon or a wide banner. */
+  image: { url: string; ratio: number } | null;
   wikidataId: string | null;
 }
 
@@ -15,6 +16,7 @@ export interface GameFacts {
   genres: string[];
   /** Ids from the catalog, not every platform the game exists on. */
   platforms: string[];
+  steamId: string | null;
 }
 
 const api = async (host: string, params: Record<string, string>, signal?: AbortSignal) => {
@@ -39,13 +41,6 @@ const NOT_A_GAME =
 
 const cleanTitle = (title: string): string => title.replace(/\s*\((?:[^)]*\bgame\b[^)]*|\d{4})\)$/i, '');
 
-/**
- * Some pages, mostly of remasters, show a wide promotional banner instead of the box. DS and 3DS boxes
- * are slightly wider than tall (about 1.12), so those still pass.
- */
-const boxArt = (image: WikiPage['thumbnail']): string | null =>
-  image && image.width <= image.height * 1.2 ? image.source : null;
-
 const PAGE_PROPS = {
   action: 'query',
   prop: 'pageimages|description|pageprops',
@@ -62,7 +57,7 @@ const toCandidates = (pages: WikiPage[] = []): Candidate[] =>
     .map((p) => ({
       title: cleanTitle(p.title),
       description: p.description!,
-      coverUrl: boxArt(p.thumbnail),
+      image: p.thumbnail ? { url: p.thumbnail.source, ratio: p.thumbnail.width / p.thumbnail.height } : null,
       wikidataId: p.pageprops?.wikibase_item ?? null,
     }));
 
@@ -83,17 +78,24 @@ export const preferredTitle = (typed: string, found: string): string =>
   titleKey(typed) !== titleKey(found) && titleKey(typed).startsWith(titleKey(found)) ? typed : found;
 
 interface Claim {
-  mainsnak?: { datavalue?: { value?: { id?: string } } };
+  mainsnak?: { datavalue?: { value?: string | { id?: string } } };
 }
 
-const claimIds = async (entity: string, property: string): Promise<string[]> => {
+const claimValues = async (entity: string, property: string): Promise<string[]> => {
   const data = await api('www.wikidata.org', { action: 'wbgetclaims', entity, property });
   const claims: Claim[] = data.claims?.[property] ?? [];
-  return claims.flatMap((c) => c.mainsnak?.datavalue?.value?.id ?? []);
+  return claims.flatMap((c) => {
+    const value = c.mainsnak?.datavalue?.value;
+    return (typeof value === 'string' ? value : value?.id) ?? [];
+  });
 };
 
 export const getFacts = async (wikidataId: string): Promise<GameFacts> => {
-  const [genreIds, platformIds] = await Promise.all([claimIds(wikidataId, 'P136'), claimIds(wikidataId, 'P400')]);
+  const [genreIds, platformIds, steamIds] = await Promise.all([
+    claimValues(wikidataId, 'P136'),
+    claimValues(wikidataId, 'P400'),
+    claimValues(wikidataId, 'P1733'),
+  ]);
   let labels: string[] = [];
   if (genreIds.length > 0) {
     const data = await api('www.wikidata.org', {
@@ -108,13 +110,38 @@ export const getFacts = async (wikidataId: string): Promise<GameFacts> => {
   return {
     genres: genresFromLabels(labels),
     platforms: PLATFORMS.filter((p) => p.wikidata && platformIds.includes(p.wikidata)).map((p) => p.id),
+    steamId: steamIds.find((id) => /^\d+$/.test(id)) ?? null,
   };
 };
 
-export const downloadCover = async (url: string): Promise<Blob> => {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`The cover could not be downloaded (${response.status})`);
-  return prepareCover(await response.blob());
+const NO_FACTS: GameFacts = { genres: [], platforms: [], steamId: null };
+
+/** These boxes really are about square, so a square picture is the right one. */
+const SQUARE_BOXES = new Set(['ds', '3ds', 'gb', 'gbc', 'gba']);
+
+/** Where to get the cover, best first. A wide banner is never used. */
+export const coverSources = (image: Candidate['image'], steamId: string | null, platform: string): string[] => {
+  const folder = `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${steamId}`;
+  const steam = steamId ? [`${folder}/library_600x900_2x.jpg`, `${folder}/library_600x900.jpg`] : [];
+  if (!image || image.ratio > 1.2) return steam;
+  const isBox = image.ratio <= 0.9 || SQUARE_BOXES.has(platform);
+  return isBox ? [image.url, ...steam] : [...steam, image.url];
+};
+
+/** Null when there is no cover to be had; throws when there is one but it could not be downloaded. */
+export const downloadCover = async (sources: string[]): Promise<Blob | null> => {
+  let problem: unknown = null;
+  for (const url of sources) {
+    try {
+      const response = await fetch(url);
+      if (response.ok) return await prepareCover(await response.blob());
+      if (response.status !== 404) problem = new Error(`The cover could not be downloaded (${response.status})`);
+    } catch (e) {
+      problem = e;
+    }
+  }
+  if (problem) throw problem;
+  return null;
 };
 
 /** PSVR games are listed on Wikidata under the console they run on. */
@@ -122,7 +149,7 @@ const consoleOf = (platform: string): string => ({ psvr: 'ps4', psvr2: 'ps5' })[
 
 export interface Match {
   title: string;
-  coverUrl: string | null;
+  covers: string[];
   genres: string[];
 }
 
@@ -134,13 +161,13 @@ export const findBestMatch = async (title: string, platform: string): Promise<Ma
   const key = titleKey(title);
   const candidates = (await searchGames(title)).filter((c) => similarTitles(c.title, title));
   const factsOf = async (c: Candidate): Promise<GameFacts> =>
-    c.wikidataId ? getFacts(c.wikidataId) : { genres: [], platforms: [] };
+    c.wikidataId ? getFacts(c.wikidataId) : NO_FACTS;
 
   const exact = candidates.filter((c) => titleKey(c.title) === key);
   let fallback: Match | null = null;
   for (const c of exact.slice(0, 4)) {
     const facts = await factsOf(c);
-    const match = { title: c.title, coverUrl: c.coverUrl, genres: facts.genres };
+    const match = { title: c.title, covers: coverSources(c.image, facts.steamId, platform), genres: facts.genres };
     if (facts.platforms.includes(consoleOf(platform))) return match;
     fallback ??= match;
   }
@@ -149,12 +176,13 @@ export const findBestMatch = async (title: string, platform: string): Promise<Ma
   // A shortened name ("Uncharted 4") is fine if it fits one game, on the right platform.
   const longer = candidates.filter((c) => titleKey(c.title).startsWith(key));
   if (longer.length === 1) {
-    const facts = await factsOf(longer[0]);
+    const [c] = longer;
+    const facts = await factsOf(c);
     if (facts.platforms.includes(consoleOf(platform)))
-      return { title: longer[0].title, coverUrl: longer[0].coverUrl, genres: facts.genres };
+      return { title: c.title, covers: coverSources(c.image, facts.steamId, platform), genres: facts.genres };
   }
 
   // Another edition: the genres hold, the box art does not.
   const original = await followRedirect(title);
-  return original ? { title, coverUrl: null, genres: (await factsOf(original)).genres } : null;
+  return original ? { title, covers: [], genres: (await factsOf(original)).genres } : null;
 };

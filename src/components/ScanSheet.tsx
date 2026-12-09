@@ -73,7 +73,7 @@ export const ScanSheet = ({ games, geminiKey, geminiModel, onAdd, onOpenSettings
       setProgress({ done, total: selected.length });
       const title = row.title.trim();
       const match = await findBestMatch(title, row.platform).catch(() => null);
-      const cover = match?.coverUrl ? await downloadCover(match.coverUrl).catch(() => undefined) : undefined;
+      const cover = (await downloadCover(match?.covers ?? []).catch(() => null)) ?? undefined;
       if (!cover) withoutCover++;
       const now = Date.now();
       try {

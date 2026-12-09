@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { GENRES, getPlatform, PLATFORMS, STATUSES, type Status } from '../catalog.ts';
 import { prepareCover } from '../images.ts';
-import { downloadCover, getFacts, preferredTitle, searchGames, type Candidate } from '../lookup.ts';
+import {
+  coverSources,
+  downloadCover,
+  findBestMatch,
+  getFacts,
+  preferredTitle,
+  searchGames,
+  type Candidate,
+} from '../lookup.ts';
 import { similarTitles, titleKey } from '../text.ts';
 import type { Game } from '../types.ts';
 import { useCover } from '../useCover.ts';
@@ -28,6 +36,8 @@ type Search =
   | { state: 'idle' }
   | { state: 'done'; title: string; results: Candidate[] }
   | { state: 'failed'; title: string };
+
+const NO_BOX_ART = 'No box art found for this one. Use “Find on the web”, then “Paste image”.';
 
 export const GameForm = ({ game, defaults, games, onSave, onScan, onClose }: GameFormProps) => {
   const [title, setTitle] = useState(game?.title ?? defaults.title);
@@ -84,26 +94,46 @@ export const GameForm = ({ game, defaults, games, onSave, onScan, onClose }: Gam
     setSettledTitle(name);
     setMessage('');
     setBusy('cover');
-    const [image, facts] = await Promise.allSettled([
-      candidate.coverUrl ? downloadCover(candidate.coverUrl) : Promise.resolve(null),
-      candidate.wikidataId ? getFacts(candidate.wikidataId) : Promise.reject(new Error('no facts')),
-    ]);
+    const facts = candidate.wikidataId ? await getFacts(candidate.wikidataId).catch(() => null) : null;
     if (current !== pick.current) return; // another one was picked meanwhile
-    if (image.status === 'fulfilled' && image.value) showCover(image.value);
-    else {
-      // Do not leave the cover of a game picked before this one.
-      setCover(null);
-      setMessage(
-        image.status === 'fulfilled'
-          ? 'No box art for this one. Under Cover, use “Find on the web”, then “Paste image”.'
-          : 'The cover could not be downloaded. You can add one under Cover.',
-      );
+    let target = platform;
+    if (facts) {
+      if (facts.genres.length > 0) setGenres(facts.genres);
+      if (!platformChosen && facts.platforms.length === 1) {
+        target = facts.platforms[0];
+        setPlatform(target);
+      }
     }
-    if (facts.status === 'fulfilled') {
-      if (facts.value.genres.length > 0) setGenres(facts.value.genres);
-      if (!platformChosen && facts.value.platforms.length === 1) setPlatform(facts.value.platforms[0]);
+    await loadCover(coverSources(candidate.image, facts?.steamId ?? null, target), current);
+  };
+
+  const loadCover = async (sources: string[], current: number) => {
+    let problem = NO_BOX_ART;
+    const blob = await downloadCover(sources).catch(() => {
+      problem = 'The cover could not be downloaded. Check your connection and try again.';
+      return null;
+    });
+    if (current !== pick.current) return;
+    if (blob) showCover(blob);
+    else {
+      setCover(null); // not the cover of a game picked before this one
+      setMessage(problem);
     }
     setBusy(null);
+  };
+
+  const findAutomatically = async () => {
+    const current = ++pick.current;
+    setMessage('');
+    setBusy('cover');
+    try {
+      const match = await findBestMatch(query, platform);
+      if (current === pick.current) await loadCover(match?.covers ?? [], current);
+    } catch {
+      if (current !== pick.current) return;
+      setMessage('Covers could not be searched. Check your connection and try again.');
+      setBusy(null);
+    }
   };
 
   const applyImage = async (image: Blob) => {
@@ -247,7 +277,7 @@ export const GameForm = ({ game, defaults, games, onSave, onScan, onClose }: Gam
             <div className="candidates" aria-label="Matching games">
               {search.results.map((c) => (
                 <button key={`${c.wikidataId}-${c.title}`} type="button" onClick={() => choose(c)}>
-                  {c.coverUrl ? <img src={c.coverUrl} alt="" /> : <span className="no-image">No cover</span>}
+                  {c.image ? <img src={c.image.url} alt="" /> : <span className="no-image">No cover</span>}
                   <span>{c.title}</span>
                   <small>{c.description}</small>
                 </button>
@@ -309,6 +339,14 @@ export const GameForm = ({ game, defaults, games, onSave, onScan, onClose }: Gam
               <Cover url={coverUrl} title={query || 'No cover'} platform={platform || '—'} />
             </div>
             <div className="cover-actions">
+              <button
+                type="button"
+                className="button"
+                onClick={findAutomatically}
+                disabled={query.length < 2 || !platform || busy !== null}
+              >
+                Find automatically
+              </button>
               <a className="button" href={imageSearch} target="_blank" rel="noreferrer">
                 Find on the web
               </a>

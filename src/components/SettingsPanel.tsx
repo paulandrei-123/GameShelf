@@ -16,9 +16,7 @@ interface SettingsPanelProps {
   settings: Settings;
   gameCount: number;
   withoutDescription: number;
-  /** Set while descriptions are being looked up. */
-  describing: { done: number; total: number } | null;
-  onDescribe: () => void;
+  onShowMissing: () => void;
   onChange: (changes: Partial<Settings>) => void;
   onRestore: (backup: Backup) => Promise<void>;
   onClose: () => void;
@@ -33,8 +31,7 @@ export const SettingsPanel = ({
   settings,
   gameCount,
   withoutDescription,
-  describing,
-  onDescribe,
+  onShowMissing,
   onChange,
   onRestore,
   onClose,
@@ -158,14 +155,11 @@ export const SettingsPanel = ({
         <p className="hint">The one from FilamentTracker works here too.</p>
       </section>
 
-      {(withoutDescription > 0 || describing) && (
+      {withoutDescription > 0 && (
         <section className="block">
           <h3>Descriptions</h3>
-          <p className="hint">
-            {games(withoutDescription)} without a description. You can keep using the app while they are looked up.
-          </p>
-          <button type="button" className="button" onClick={onDescribe} disabled={describing !== null}>
-            {describing ? `Looking up ${describing.done + 1} of ${describing.total}…` : 'Find missing descriptions'}
+          <button type="button" className="button" onClick={onShowMissing}>
+            Show {games(withoutDescription)} without one
           </button>
         </section>
       )}

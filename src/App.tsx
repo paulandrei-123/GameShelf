@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Backup } from './backup.ts';
 import { GENRES, getPlatform, PLATFORMS, STATUSES } from './catalog.ts';
+import { DescribeSheet } from './components/DescribeSheet.tsx';
 import { GameCard } from './components/GameCard.tsx';
 import { GameDetail } from './components/GameDetail.tsx';
 import { GameForm, type FormDefaults } from './components/GameForm.tsx';
 import { Icon } from './components/Icon.tsx';
+import { MissingSheet } from './components/MissingSheet.tsx';
 import { Overview } from './components/Overview.tsx';
 import { ScanSheet } from './components/ScanSheet.tsx';
 import { SettingsPanel } from './components/SettingsPanel.tsx';
@@ -19,6 +21,8 @@ type OpenSheet =
   | { kind: 'detail'; id: string }
   | { kind: 'edit'; id: string }
   | { kind: 'add'; key: number }
+  | { kind: 'describe'; id: string }
+  | { kind: 'missing' }
   | { kind: 'scan' }
   | { kind: 'settings' };
 
@@ -36,6 +40,7 @@ function App() {
   const [sheet, setSheet] = useState<OpenSheet | null>(null);
   const [toast, setToast] = useState('');
   const [describing, setDescribing] = useState<{ done: number; total: number } | null>(null);
+  const [reasons, setReasons] = useState<Record<string, string>>({});
   const [defaults, setDefaults] = useState<FormDefaults>({ title: '', platform: '', status: 'unplayed' });
 
   useEffect(() => {
@@ -96,6 +101,19 @@ function App() {
     }
   };
 
+  /** With `onlyIf`, a game that was renamed or described meanwhile is left alone. */
+  const describe = async (id: string, description: string, onlyIf?: string) => {
+    const saved = await patchGame(id, (g) =>
+      onlyIf !== undefined && (g.description || g.title !== onlyIf)
+        ? null
+        : { ...g, description, updatedAt: Date.now() },
+    );
+    if (!saved) return false;
+    setGames((all) => (all ?? []).map((g) => (g.id === id ? saved : g)));
+    changeSettings({ changedAt: Date.now() });
+    return true;
+  };
+
   const describeGames = async () => {
     const missing = (games ?? []).filter((g) => !g.description);
     let found = 0;
@@ -105,14 +123,12 @@ function App() {
       try {
         const match = await findBestMatch(title, platform);
         const description = match ? await getDescription(match.page) : '';
-        if (!description) continue;
-        const saved = await patchGame(id, (g) =>
-          g.description || g.title !== title ? null : { ...g, description, updatedAt: Date.now() },
-        );
-        if (!saved) continue;
-        found++;
-        setGames((all) => (all ?? []).map((g) => (g.id === id ? saved : g)));
-        changeSettings({ changedAt: Date.now() });
+        if (!description) {
+          const reason = match ? 'Its Wikipedia page has no introduction' : 'No game with exactly this name';
+          setReasons((all) => ({ ...all, [id]: reason }));
+          continue;
+        }
+        if (await describe(id, description, title)) found++;
       } catch {
         stopped = 'Stopped, check your connection. ';
         break;
@@ -120,7 +136,7 @@ function App() {
     }
     setDescribing(null);
     const notFound = missing.length - found;
-    setToast(`${stopped}${found} added${notFound > 0 ? `, ${notFound} still without` : ''}`);
+    setToast(`${stopped}${found} added${notFound > 0 ? `, ${notFound} still without. See Settings, Descriptions` : ''}`);
   };
 
   const restore = async (backup: Backup) => {
@@ -160,6 +176,7 @@ function App() {
     };
   }, [list, filters]);
 
+  const undescribed = useMemo(() => list.filter((g) => !g.description), [list]);
   const borrowers = useMemo(() => [...new Set(list.flatMap((g) => g.loan?.to ?? []))].sort(), [list]);
   const active = sheet && 'id' in sheet ? list.find((g) => g.id === sheet.id) : undefined;
   const filtering = !!(filters.platform || filters.genre || filters.status);
@@ -372,13 +389,35 @@ function App() {
         />
       )}
 
+      {sheet?.kind === 'missing' && (
+        <MissingSheet
+          games={undescribed}
+          reasons={reasons}
+          describing={describing}
+          onFindAll={describeGames}
+          onChoose={(id) => open({ kind: 'describe', id })}
+          onClose={close}
+        />
+      )}
+
+      {sheet?.kind === 'describe' && active && (
+        <DescribeSheet
+          key={active.id}
+          game={active}
+          onSave={async (description) => {
+            await describe(active.id, description);
+            open({ kind: 'missing' });
+          }}
+          onClose={() => open({ kind: 'missing' })}
+        />
+      )}
+
       {sheet?.kind === 'settings' && (
         <SettingsPanel
           settings={settings}
           gameCount={list.length}
-          withoutDescription={list.filter((g) => !g.description).length}
-          describing={describing}
-          onDescribe={describeGames}
+          withoutDescription={undescribed.length}
+          onShowMissing={() => open({ kind: 'missing' })}
           onChange={changeSettings}
           onRestore={restore}
           onClose={close}

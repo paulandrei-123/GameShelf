@@ -14,6 +14,7 @@ import {
 import { similarTitles, titleKey } from '../text.ts';
 import type { Game } from '../types.ts';
 import { useCover } from '../useCover.ts';
+import { Candidates } from './Candidates.tsx';
 import { Cover } from './Cover.tsx';
 import { Icon } from './Icon.tsx';
 import { Sheet } from './Sheet.tsx';
@@ -147,7 +148,7 @@ export const GameForm = ({ game, defaults, games, onSave, onScan, onClose }: Gam
     const current = ++pick.current;
     setMessage('');
     setBusy('description');
-    let problem = 'No description found for this one.';
+    let problem = 'No game with exactly this name on Wikipedia. Save it, then choose one in Settings, under Descriptions.';
     const text = await findBestMatch(query, platform)
       .then((match) => (match ? getDescription(match.page) : ''))
       .catch(() => {
@@ -299,15 +300,7 @@ export const GameForm = ({ game, defaults, games, onSave, onScan, onClose }: Gam
             <p className="hint">No game found with this name. You can still save it.</p>
           )}
           {!searching && search.state === 'done' && search.results.length > 0 && (
-            <div className="candidates" aria-label="Matching games">
-              {search.results.map((c) => (
-                <button key={`${c.wikidataId}-${c.title}`} type="button" onClick={() => choose(c)}>
-                  {c.image ? <img src={c.image.url} alt="" /> : <span className="no-image">No cover</span>}
-                  <span>{c.title}</span>
-                  <small>{c.description}</small>
-                </button>
-              ))}
-            </div>
+            <Candidates results={search.results} onChoose={choose} />
           )}
         </section>
 

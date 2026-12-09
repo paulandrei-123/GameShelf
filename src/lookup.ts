@@ -2,7 +2,7 @@
 // box art, Steam usually does. All of them allow requests straight from the browser, without a key.
 import { genresFromLabels, PLATFORMS } from './catalog.ts';
 import { prepareCover } from './images.ts';
-import { shortIntro, similarTitles, titleKey } from './text.ts';
+import { shortIntro, similarTitles, titleKey, titleStartsWith, withoutEdition } from './text.ts';
 
 export interface Candidate {
   title: string;
@@ -37,9 +37,10 @@ interface WikiPage {
 }
 
 const IS_GAME = /\bgames?\b|remake|remaster|compilation|expansion/i;
-// "Video game series" is out, "FIFA series football simulation video game" is in.
+// "Video game series" is out; "FIFA series football simulation video game" and "Compilation of video
+// game series" are in.
 const NOT_A_GAME =
-  /series(?!.*\bgames?$)|franchise|character|compan|corporation|developer|designer|director|award|console|magazine|soundtrack|film|topics/i;
+  /(?<!^compilation.*)series(?!.*\bgames?$)|franchise|character|compan|corporation|developer|designer|director|award|console|magazine|soundtrack|film|topics/i;
 
 const cleanTitle = (title: string): string => title.replace(/\s*\((?:[^)]*\bgame\b[^)]*|\d{4})\)$/i, '');
 
@@ -65,7 +66,7 @@ const toCandidates = (pages: WikiPage[] = []): Candidate[] =>
     }));
 
 export const searchGames = async (title: string, signal?: AbortSignal): Promise<Candidate[]> => {
-  const search = { generator: 'search', gsrsearch: `${title} video game`, gsrlimit: '12' };
+  const search = { generator: 'search', gsrsearch: `${withoutEdition(title)} video game`, gsrlimit: '12' };
   const data = await api('en.wikipedia.org', { ...PAGE_PROPS, ...search }, signal);
   return toCandidates(data.query?.pages);
 };
@@ -203,6 +204,15 @@ export const findBestMatch = async (title: string, platform: string): Promise<Ma
   }
 
   // Another edition: the genres and the description hold, the box art does not.
-  const original = await followRedirect(title);
+  let original = await followRedirect(title);
+  const base = withoutEdition(title);
+  if (!original && base !== title) {
+    // "Dark Souls III The Fire Fades Edition": the longest name it starts with is the game itself.
+    const [closest] = candidates
+      .filter((c) => titleStartsWith(base, c.title))
+      .sort((a, b) => titleKey(b.title).length - titleKey(a.title).length);
+    const isWhole = closest && titleKey(closest.title) === titleKey(base);
+    original = isWhole ? closest : ((await followRedirect(base)) ?? closest);
+  }
   return original ? { ...matchOf(original, await factsOf(original)), title, covers: [] } : null;
 };

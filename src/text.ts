@@ -28,6 +28,19 @@ const keyWords = (text: string): string[] => {
 /** Two titles with the same key are the same game. */
 export const titleKey = (title: string): string => keyWords(title).map(arabic).join('');
 
+const EDITION =
+  /[\s:,–—-]*\(?(?:\b(?:game of the year|goty|nintendo switch 2|day one|collector['’]?s|premium|gold|platinum|complete|definitive|ultimate|deluxe|special|limited|standard|legendary|enhanced|anniversary)\s+)?\b(?:edition|version|goty|game of the year|director['’]?s cut)\)?\s*$/i;
+
+/** "Resident Evil 7 Gold Edition" -> "Resident Evil 7". Other titles come back unchanged. */
+export const withoutEdition = (title: string): string => title.replace(EDITION, '') || title;
+
+/** Compares whole words, so "Dark Souls III …" starts with "Dark Souls 3" but not with "Dark Soul". */
+export const titleStartsWith = (title: string, start: string): boolean => {
+  const all = keyWords(title).map(arabic);
+  const first = keyWords(start).map(arabic);
+  return first.length > 0 && first.every((w, i) => w === all[i]);
+};
+
 /** True when a and b are at most one insertion, deletion, substitution or swap apart. */
 const oneEditApart = (a: string, b: string): boolean => {
   if (Math.abs(a.length - b.length) > 1) return false;

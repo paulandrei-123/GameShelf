@@ -29,7 +29,8 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     // Newest version when online, the saved one when there is no signal or it is too slow.
     event.respondWith(
-      fetch(request, { signal: AbortSignal.timeout(3000) })
+      // no-cache: GitHub Pages lets browsers keep the page for 10 minutes, which would hide a new version.
+      fetch(request.url, { cache: 'no-cache', signal: AbortSignal.timeout(3000) })
         .then((response) => (response.ok ? response : Promise.reject(new Error(String(response.status)))))
         .catch(async () => (await caches.match('./', { cacheName: CACHE })) ?? Response.error()),
     );

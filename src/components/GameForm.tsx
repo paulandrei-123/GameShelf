@@ -85,12 +85,20 @@ export const GameForm = ({ game, defaults, games, onSave, onScan, onClose }: Gam
     setMessage('');
     setBusy('cover');
     const [image, facts] = await Promise.allSettled([
-      candidate.coverUrl ? downloadCover(candidate.coverUrl) : Promise.reject(new Error('no cover')),
+      candidate.coverUrl ? downloadCover(candidate.coverUrl) : Promise.resolve(null),
       candidate.wikidataId ? getFacts(candidate.wikidataId) : Promise.reject(new Error('no facts')),
     ]);
     if (current !== pick.current) return; // another one was picked meanwhile
-    if (image.status === 'fulfilled') showCover(image.value);
-    else setMessage('No cover could be downloaded. You can add one below.');
+    if (image.status === 'fulfilled' && image.value) showCover(image.value);
+    else {
+      // Do not leave the cover of a game picked before this one.
+      setCover(null);
+      setMessage(
+        image.status === 'fulfilled'
+          ? 'No box art for this one. Under Cover, use “Find on the web”, then “Paste image”.'
+          : 'The cover could not be downloaded. You can add one under Cover.',
+      );
+    }
     if (facts.status === 'fulfilled') {
       if (facts.value.genres.length > 0) setGenres(facts.value.genres);
       if (!platformChosen && facts.value.platforms.length === 1) setPlatform(facts.value.platforms[0]);

@@ -28,7 +28,7 @@ interface WikiPage {
   title: string;
   index: number;
   description?: string;
-  thumbnail?: { source: string };
+  thumbnail?: { source: string; width: number; height: number };
   pageprops?: { wikibase_item?: string };
 }
 
@@ -38,6 +38,13 @@ const NOT_A_GAME =
   /series(?!.*\bgames?$)|franchise|character|compan|corporation|developer|designer|director|award|console|magazine|soundtrack|film|topics/i;
 
 const cleanTitle = (title: string): string => title.replace(/\s*\((?:[^)]*\bgame\b[^)]*|\d{4})\)$/i, '');
+
+/**
+ * Some pages, mostly of remasters, show a wide promotional banner instead of the box. DS and 3DS boxes
+ * are slightly wider than tall (about 1.12), so those still pass.
+ */
+const boxArt = (image: WikiPage['thumbnail']): string | null =>
+  image && image.width <= image.height * 1.2 ? image.source : null;
 
 const PAGE_PROPS = {
   action: 'query',
@@ -55,7 +62,7 @@ const toCandidates = (pages: WikiPage[] = []): Candidate[] =>
     .map((p) => ({
       title: cleanTitle(p.title),
       description: p.description!,
-      coverUrl: p.thumbnail?.source ?? null,
+      coverUrl: boxArt(p.thumbnail),
       wikidataId: p.pageprops?.wikibase_item ?? null,
     }));
 

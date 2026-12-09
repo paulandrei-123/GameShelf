@@ -139,8 +139,9 @@ export const ScanSheet = ({ games, geminiKey, geminiModel, onAdd, onOpenSettings
             anything is added.
           </p>
           <label className={scanning ? 'button primary wide disabled' : 'button primary wide'}>
-            <Icon name="camera" size={18} /> {scanning ? 'Reading the photo…' : 'Take or choose a photo'}
-            <input type="file" accept="image/*" onChange={scan} disabled={scanning} hidden />
+            <Icon name="camera" size={18} /> {scanning ? 'Reading the photo…' : 'Take a photo'}
+            {/* capture: opens the back camera directly; without it Android only offers the gallery. */}
+            <input type="file" accept="image/*" capture="environment" onChange={scan} disabled={scanning} hidden />
           </label>
         </div>
       ) : (
